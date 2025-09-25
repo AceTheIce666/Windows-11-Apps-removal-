@@ -1,0 +1,75 @@
+# Run as Administrator
+
+# Full list of apps to remove
+$apps = @(
+    "Microsoft.Microsoft3DViewer",
+    "Microsoft.WindowsFeedbackHub",
+    "Microsoft.XboxGamingOverlay",
+    "Microsoft.XboxApp",
+    "Microsoft.XboxGameOverlay",
+    "Microsoft.Xbox.TCUI",
+    "Microsoft.XboxIdentityProvider",
+    "Microsoft.GamingApp",
+    "Microsoft.SkypeApp",
+    "Microsoft.People",
+    "Microsoft.WindowsMaps",
+    "Microsoft.BingWeather",
+    "Clipchamp.Clipchamp",
+    "Microsoft.Bingnews",
+    "Microsoft.Todos",                     # Microsoft To Do
+    "microsoft.windowscommunicationsapps", # Mail and Calendar + New Outlook
+    "Microsoft.PowerAutomateDesktop",      # Power Automate
+    "MicrosoftCorporationII.QuickAssist",
+    "Microsoft.MicrosoftSolitaireCollection",
+    "Microsoft.XboxSpeechToTextOverlay"
+    "Microsoft.Edge.GameAssist"
+)
+
+Write-Host "`n=== Removing Provisioned Packages (Future Users) ===`n"
+foreach ($app in $apps) {
+    $prov = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "$app" }
+    if ($prov) {
+        foreach ($pkg in $prov) {
+            try {
+                Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -ErrorAction Stop | Out-Null
+                Write-Host "[SUCCESS] Removed provisioned $($pkg.DisplayName)" -ForegroundColor Green
+            } catch {
+                Write-Host "[FAILED] $($pkg.DisplayName) - $($_.Exception.Message)" -ForegroundColor Red
+            }
+        }
+    } else {
+        Write-Host "[NOT FOUND] $app not provisioned" -ForegroundColor Yellow
+    }
+}
+
+Write-Host "`n=== Removing Installed Packages (Current Users) ===`n"
+foreach ($app in $apps) {
+    $installed = Get-AppxPackage -AllUsers | Where-Object { $_.Name -like "$app" }
+    if ($installed) {
+        foreach ($pkg in $installed) {
+            try {
+                Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
+                Write-Host "[SUCCESS] Removed installed $($pkg.Name)" -ForegroundColor Green
+            } catch {
+                Write-Host "[FAILED] $($pkg.Name) - $($_.Exception.Message)" -ForegroundColor Red
+                # Retry with standard Remove-AppxPackage without -AllUsers (sometimes works)
+                try {
+                    Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+                    Write-Host "[RETRY SUCCESS] Removed $($pkg.Name) on retry" -ForegroundColor Green
+                } catch {
+                    Write-Host "[RETRY FAILED] Still could not remove $($pkg.Name)" -ForegroundColor Red
+                }
+            }
+        }
+    } else {
+        Write-Host "[NOT FOUND] $app not installed" -ForegroundColor Yellow
+    }
+}
+
+Write-Host "`n=== Applying Reinstallation Prevention Policies ===`n"
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v DisableConsumerFeatures /t REG_DWORD /d 1 /f | Out-Null
+reg add "HKLM\SOFTWARE\Policies\Microsoft\WindowsStore" /v AutoDownload /t REG_DWORD /d 2 /f | Out-Null
+reg add "HKLM\SOFTWARE\Policies\Microsoft\WindowsStore" /v RemoveWindowsStore /t REG_DWORD /d 1 /f | Out-Null
+Write-Host "[POLICY] Blocked Microsoft Store downloads and app suggestions" -ForegroundColor Green
+
+Write-Host "`n=== Finished Removal Process ===`n"
